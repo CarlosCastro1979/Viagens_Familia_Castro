@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Outfit } from "next/font/google";
 import { AppShell } from "@/components/app-shell";
+import { asset } from "@/lib/asset";
 import { StoreProvider } from "@/lib/store";
 import "./globals.css";
 
@@ -13,15 +14,15 @@ export const metadata: Metadata = {
   title: "Familia Castro Trips",
   description:
     "Caderno de despesas das viagens da Família Castro: viagens, lançamentos, câmbios e divisão de custos.",
-  manifest: "/manifest.json",
+  manifest: asset("/manifest.json"),
   appleWebApp: {
     capable: true,
     title: "Familia Castro Trips",
     statusBarStyle: "black-translucent",
   },
   icons: {
-    apple: "/familia.jpg",
-    icon: "/familia.jpg",
+    apple: asset("/familia.jpg"),
+    icon: asset("/familia.jpg"),
   },
 };
 

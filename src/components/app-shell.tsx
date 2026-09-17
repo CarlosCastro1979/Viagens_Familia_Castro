@@ -1,9 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { asset } from "@/lib/asset";
 import { formatEUR, formatDate } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -28,13 +28,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col bg-background">
       <header className="sticky top-0 z-40 bg-gradient-to-br from-[#0a3d2e] to-[#1a6b4a] px-4 py-3.5 shadow-[0_2px_12px_rgba(0,0,0,0.25)]">
         <div className="flex items-center gap-3">
-          <Image
-            src="/familia.jpg"
+          <img
+            src={asset("/familia.jpg")}
             alt="Família Castro"
             width={48}
             height={48}
             className="size-12 shrink-0 rounded-full border-2 border-accent object-cover"
-            priority
           />
           <div className="min-w-0 flex-1">
             <p className="truncate text-[17px] font-bold tracking-wide text-accent">
