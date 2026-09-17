@@ -31,7 +31,7 @@ const FILTERS = [
 ];
 
 export default function ExpensesPage() {
-  const { trip, data, updateExpense, deleteExpense } = useStore();
+  const { trip, data, updateExpense, deleteExpense, addPerson } = useStore();
   const [filter, setFilter] = useState("all");
   const [editing, setEditing] = useState<Expense | null>(null);
   const [draft, setDraft] = useState({
@@ -43,6 +43,17 @@ export default function ExpensesPage() {
     date: "",
     notes: "",
   });
+  const [splitOn, setSplitOn] = useState(false);
+  const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [newPerson, setNewPerson] = useState("");
+
+  const persons = useMemo(() => {
+    const fromTrip = trip?.persons ?? [];
+    const fromSplit = editing?.split?.persons ?? [];
+    return [...new Set([...fromTrip, ...fromSplit])];
+  }, [editing, trip]);
+  const parsedAmount = parseFloat(draft.amount) || 0;
+  const activePeople = persons.filter((person) => selected[person] !== false);
 
   const filtered = useMemo(() => {
     const expenses = trip?.expenses ?? [];
@@ -64,17 +75,46 @@ export default function ExpensesPage() {
       date: expense.date,
       notes: expense.notes,
     });
+    const hasSplit = Boolean(expense.split?.persons.length);
+    setSplitOn(hasSplit);
+    const next: Record<string, boolean> = {};
+    const names = [...new Set([...(trip?.persons ?? []), ...(expense.split?.persons ?? [])])];
+    names.forEach((person) => {
+      next[person] = hasSplit ? Boolean(expense.split?.persons.includes(person)) : true;
+    });
+    setSelected(next);
+    setNewPerson("");
+  }
+
+  function toggleSplit() {
+    setSplitOn((current) => {
+      if (!current) {
+        const next: Record<string, boolean> = {};
+        persons.forEach((person) => {
+          next[person] = selected[person] !== false;
+        });
+        setSelected(next);
+      }
+      return !current;
+    });
+  }
+
+  function handleAddPerson() {
+    if (addPerson(newPerson)) {
+      setSelected((current) => ({ ...current, [newPerson.trim()]: true }));
+      setNewPerson("");
+    }
   }
 
   function saveEdit() {
     if (!editing) return;
     const amount = parseFloat(draft.amount);
     if (!draft.desc.trim() || !amount || amount <= 0) return;
-    let split = editing.split;
-    if (split && (draft.currency !== editing.currency || amount !== editing.amount)) {
-      const shareOrig = amount / split.persons.length;
+    let split = null;
+    if (splitOn && activePeople.length > 0) {
+      const shareOrig = amount / activePeople.length;
       split = {
-        ...split,
+        persons: activePeople,
         shareOrig,
         shareCurrency: draft.currency,
         shareEUR: toEUR(shareOrig, draft.currency, data.rates),
@@ -272,6 +312,98 @@ export default function ExpensesPage() {
                 className="h-10 bg-[#fafafa]"
               />
             </Field>
+
+            <div className="rounded-[14px] border border-[#eee] bg-[#fafafa] px-3 py-2.5">
+              <p className="mb-2 text-[11px] font-bold tracking-[0.07em] text-muted-foreground uppercase">
+                Divisão de Custos
+              </p>
+              <p className="mb-2.5 text-[13px] text-muted-foreground">
+                Activa para adicionar ou alterar o split com outras pessoas.
+              </p>
+              <div className="mb-3 flex items-center gap-2.5">
+                <div className="flex-1 text-sm font-semibold">Dividir esta despesa?</div>
+                <button
+                  type="button"
+                  onClick={toggleSplit}
+                  className="relative h-[26px] w-12 shrink-0 rounded-[13px]"
+                  style={{ background: splitOn ? "#2d9e6e" : "#ddd" }}
+                >
+                  <span
+                    className="absolute top-0.5 size-[22px] rounded-full bg-white shadow"
+                    style={{ left: splitOn ? 24 : 2 }}
+                  />
+                </button>
+              </div>
+              {splitOn ? (
+                <div>
+                  <p className="mb-2 text-[11px] font-bold tracking-[0.07em] text-muted-foreground uppercase">
+                    Pessoas que participam
+                  </p>
+                  {persons.length === 0 ? (
+                    <p className="py-2 text-[13px] text-muted-foreground">
+                      Adiciona uma pessoa abaixo para dividir
+                    </p>
+                  ) : (
+                    persons.map((person) => {
+                      const on = selected[person] !== false;
+                      return (
+                        <button
+                          key={person}
+                          type="button"
+                          onClick={() =>
+                            setSelected((current) => ({ ...current, [person]: !on }))
+                          }
+                          className="flex w-full items-center gap-2 border-b border-[#f0f0f0] py-1.5 last:border-0"
+                        >
+                          <span
+                            className={`flex size-[22px] items-center justify-center rounded-md border-2 text-xs text-white ${
+                              on ? "border-[#2d9e6e] bg-[#2d9e6e]" : "border-[#e0e0e0]"
+                            }`}
+                          >
+                            {on ? "✓" : ""}
+                          </span>
+                          <span className="flex-1 text-left text-sm font-medium">{person}</span>
+                        </button>
+                      );
+                    })
+                  )}
+                  <div className="mt-2.5 flex gap-2">
+                    <Input
+                      value={newPerson}
+                      onChange={(event) => setNewPerson(event.target.value)}
+                      placeholder="Adicionar pessoa..."
+                      className="h-10 flex-1 bg-white"
+                    />
+                    <Button className="h-10 w-11 text-xl" onClick={handleAddPerson}>
+                      +
+                    </Button>
+                  </div>
+                  {activePeople.length > 0 && parsedAmount > 0 ? (
+                    <div className="mt-2.5 rounded-lg bg-[#e3f2fd] px-2.5 py-2 text-xs text-[#1565c0]">
+                      <strong>
+                        Divisão igual entre {activePeople.length} pessoa
+                        {activePeople.length > 1 ? "s" : ""}:
+                      </strong>
+                      <br />
+                      {activePeople.map((person) => {
+                        const share = parsedAmount / activePeople.length;
+                        return (
+                          <span key={person}>
+                            👤 {person}:{" "}
+                            <strong>
+                              {formatOriginal(share, draft.currency)} (
+                              {formatEUR(toEUR(share, draft.currency, data.rates))})
+                            </strong>
+                            <br />
+                          </span>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               <Button variant="destructive" className="h-11" onClick={() => setEditing(null)}>
                 Cancelar
