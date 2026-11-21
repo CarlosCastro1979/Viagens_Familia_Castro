@@ -2,10 +2,11 @@ import type { AppData } from "@/lib/types";
 
 export type CloudConfig = { url: string; key: string; rowId: string };
 
+/** Empty by default — cloud credentials are not shipped in the client bundle. */
 export const DEFAULT_CLOUD: CloudConfig = {
-  url: process.env.NEXT_PUBLIC_SUPABASE_URL || "https://qnscwppgljobelplgbkp.supabase.co",
+  url: process.env.NEXT_PUBLIC_SUPABASE_URL || "",
   key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
-  rowId: process.env.NEXT_PUBLIC_SUPABASE_ROW_ID || "carlos_castro_trips",
+  rowId: process.env.NEXT_PUBLIC_SUPABASE_ROW_ID || "",
 };
 
 const CONFIG_KEY = "familia_castro_supabase";
@@ -45,7 +46,7 @@ async function sbFetch(config: CloudConfig, path: string, opts: RequestInit = {}
 }
 
 export async function loadFromCloud(config = readCloudConfig()): Promise<AppData | null> {
-  if (!config.url || !config.key) return null;
+  if (!config.url || !config.key || !config.rowId) return null;
   const res = await sbFetch(
     config,
     `/rest/v1/fct_trips?id=eq.${encodeURIComponent(config.rowId)}&select=data`,
@@ -56,7 +57,9 @@ export async function loadFromCloud(config = readCloudConfig()): Promise<AppData
 }
 
 export async function saveToCloud(data: AppData, config = readCloudConfig()) {
-  if (!config.url || !config.key) throw new Error("Falta a chave do Supabase.");
+  if (!config.url || !config.key || !config.rowId) {
+    throw new Error("Falta a configuração do Supabase em Câmbios.");
+  }
   const res = await sbFetch(config, "/rest/v1/fct_trips", {
     method: "POST",
     headers: { Prefer: "resolution=merge-duplicates,return=minimal" },

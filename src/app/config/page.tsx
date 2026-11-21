@@ -111,10 +111,10 @@ export default function ConfigPage() {
 
       <CardBlock title="Supabase">
         <p className="mb-3 rounded-lg bg-[#f5f5f5] px-2.5 py-2 text-[11px] text-muted-foreground">
-          A app grava no mesmo sítio que o HTML: tabela <strong>fct_trips</strong>,
-          linha <strong>{sbRow || "carlos_castro_trips"}</strong>. A chave anon do
-          ficheiro antigo já não é aceite — cola a chave nova em Project Settings
-          → API.
+          Opcional: liga a tua tabela Supabase <strong>fct_trips</strong> colando URL,
+          chave Publishable e row id. Sem isto a app fica só neste dispositivo. A chave{" "}
+          <strong>anon</strong> antiga (eyJ) já não é aceite — usa a Publishable
+          (sb_publishable_).
         </p>
         <p className="mb-3 text-[13px]">
           Estado:{" "}
@@ -151,7 +151,7 @@ export default function ConfigPage() {
               type="password"
               value={sbKey}
               onChange={(event) => setSbKey(event.target.value)}
-              placeholder="eyJhbGciOi..."
+              placeholder="sb_publishable_..."
               className="h-10 bg-[#fafafa]"
             />
           </label>

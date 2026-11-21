@@ -23,6 +23,8 @@
 # misc
 .DS_Store
 *.pem
+/public/Viagens_Familia_Castro.zip
+/public/update-despesas-page.tsx
 
 # debug
 npm-debug.log*

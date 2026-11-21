@@ -6,6 +6,8 @@ export type Split = {
   shareOrig: number;
   shareCurrency: Currency;
   shareEUR: number;
+  /** Per-person amounts in shareCurrency. Absent means an equal split. */
+  shares?: { person: string; amount: number }[];
 };
 
 export type Expense = {

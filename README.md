@@ -1,8 +1,8 @@
 # Familia Castro Trips
 
-Caderno de despesas da família, o mesmo do `familia_castro_trips.html`. Corre no **GitHub Pages**. Não usa Vercel.
+Caderno de despesas de viagens. Corre no **GitHub Pages**. Não usa Vercel.
 
-Os dados continuam no **Supabase** (`fct_trips` / `carlos_castro_trips`) quando a chave está válida.
+Os dados ficam no telemóvel; o **Supabase** é opcional e configura-se em **Câmbios** (URL, chave Publishable e row id). Nada disso vem embutido na app.
 
 ## Link no telemóvel
 
@@ -13,19 +13,18 @@ Depois do repositório no GitHub e do Pages ligado, o endereço é:
 No iPhone: Safari → Partilhar → **Adicionar ao ecrã de início**.  
 No Android: Chrome → menu → **Instalar aplicação**.
 
-## Publicar no GitHub (junto das outras)
+## Publicar no GitHub
 
-1. Clica em **Create repo** neste agente.
-2. No repositório: **Settings → Pages → Source → GitHub Actions**.
-3. Em **Settings → Secrets and variables → Actions** cria:
+1. No repositório: **Settings → Pages → Source → GitHub Actions**.
+2. (Opcional) Em **Settings → Secrets and variables → Actions** cria:
 
-   - `NEXT_PUBLIC_SUPABASE_URL` — `https://qnscwppgljobelplgbkp.supabase.co`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — a chave `anon` nova (Project Settings → API)
-   - `NEXT_PUBLIC_SUPABASE_ROW_ID` — `carlos_castro_trips`
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `NEXT_PUBLIC_SUPABASE_ROW_ID`
 
-4. Faz push para `main`. O workflow **GitHub Pages** publica o site.
+3. Faz push para `main`. O workflow **GitHub Pages** publica o site.
 
-A chave que vinha no HTML já não é aceite. Sem secrets, a app abre na mesma; a nuvem liga-se depois em **Câmbios → Supabase**.
+Sem secrets, a app abre na mesma; a nuvem liga-se depois em **Câmbios → Supabase**.
 
 ## Local
 

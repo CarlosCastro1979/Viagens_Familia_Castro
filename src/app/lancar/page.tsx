@@ -2,10 +2,12 @@
 
 import { useMemo, useState } from "react";
 import { CardBlock, Field, SelectField } from "@/components/field";
+import { SplitEditor } from "@/components/split-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CATEGORIES, CURRENCIES } from "@/lib/categories";
-import { formatEUR, formatOriginal, toEUR, todayISO } from "@/lib/format";
+import { formatEUR, todayISO } from "@/lib/format";
+import { seedEqualAmounts, splitFromForm } from "@/lib/split";
 import { useStore } from "@/lib/store";
 import type { Currency, ExpenseStatus } from "@/lib/types";
 
@@ -19,6 +21,8 @@ export default function AddExpensePage() {
   const [date, setDate] = useState(todayISO());
   const [notes, setNotes] = useState("");
   const [splitOn, setSplitOn] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [newPerson, setNewPerson] = useState("");
 
@@ -66,16 +70,15 @@ export default function AddExpensePage() {
       return;
     }
 
-    let split = null;
-    if (splitOn && activePeople.length > 0) {
-      const shareOrig = parsedAmount / activePeople.length;
-      split = {
-        persons: activePeople,
-        shareOrig,
-        shareCurrency: currency,
-        shareEUR: toEUR(shareOrig, currency, data.rates),
-      };
-    }
+    const split = splitFromForm({
+      enabled: splitOn,
+      manual,
+      people: activePeople,
+      total: parsedAmount,
+      amounts,
+      currency,
+      rates: data.rates,
+    });
 
     addExpense({
       desc: desc.trim(),
@@ -92,7 +95,14 @@ export default function AddExpensePage() {
     setNotes("");
     setDate(todayISO());
     setSplitOn(false);
+    setManual(false);
+    setAmounts({});
     setSelected({});
+  }
+
+  function chooseManual(next: boolean) {
+    if (next) setAmounts(seedEqualAmounts(parsedAmount, activePeople));
+    setManual(next);
   }
 
   if (!trip) {
@@ -186,94 +196,25 @@ export default function AddExpensePage() {
       </CardBlock>
 
       <CardBlock title="Divisão de Custos">
-        <p className="mb-2.5 text-[13px] text-muted-foreground">
-          Activa para dividir esta despesa entre várias pessoas. O teu custo
-          líquido é calculado automaticamente.
-        </p>
-        <div className="mb-3 flex items-center gap-2.5">
-          <div className="flex-1 text-sm font-semibold">Dividir esta despesa?</div>
-          <button
-            type="button"
-            onClick={toggleSplit}
-            className="relative h-[26px] w-12 shrink-0 rounded-[13px]"
-            style={{ background: splitOn ? "#2d9e6e" : "#ddd" }}
-          >
-            <span
-              className="absolute top-0.5 size-[22px] rounded-full bg-white shadow"
-              style={{ left: splitOn ? 24 : 2 }}
-            />
-          </button>
-        </div>
-
-        {splitOn ? (
-          <div>
-            <p className="mb-2 text-[11px] font-bold tracking-[0.07em] text-muted-foreground uppercase">
-              Pessoas que participam
-            </p>
-            {persons.length === 0 ? (
-              <p className="py-2 text-[13px] text-muted-foreground">
-                Adiciona pessoas na aba Config para dividir
-              </p>
-            ) : (
-              <div>
-                {persons.map((person) => {
-                  const on = selected[person] !== false;
-                  return (
-                    <button
-                      key={person}
-                      type="button"
-                      onClick={() =>
-                        setSelected((current) => ({ ...current, [person]: !on }))
-                      }
-                      className="flex w-full items-center gap-2 border-b border-[#f5f5f5] py-1.5 last:border-0"
-                    >
-                      <span
-                        className={`flex size-[22px] items-center justify-center rounded-md border-2 text-xs text-white ${
-                          on ? "border-[#2d9e6e] bg-[#2d9e6e]" : "border-[#e0e0e0]"
-                        }`}
-                      >
-                        {on ? "✓" : ""}
-                      </span>
-                      <span className="flex-1 text-left text-sm font-medium">{person}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            <div className="mt-2.5 flex gap-2">
-              <Input
-                value={newPerson}
-                onChange={(event) => setNewPerson(event.target.value)}
-                placeholder="Adicionar pessoa..."
-                className="h-10 flex-1 bg-[#fafafa]"
-              />
-              <Button className="h-10 w-11 text-xl" onClick={handleAddPerson}>
-                +
-              </Button>
-            </div>
-            {activePeople.length > 0 && parsedAmount > 0 ? (
-              <div className="mt-2.5 rounded-lg bg-[#e3f2fd] px-2.5 py-2 text-xs text-[#1565c0]">
-                <strong>
-                  Divisão igual entre {activePeople.length} pessoa
-                  {activePeople.length > 1 ? "s" : ""}:
-                </strong>
-                <br />
-                {activePeople.map((person) => {
-                  const share = parsedAmount / activePeople.length;
-                  return (
-                    <span key={person}>
-                      👤 {person}:{" "}
-                      <strong>
-                        {formatOriginal(share, currency)} ({formatEUR(toEUR(share, currency, data.rates))})
-                      </strong>
-                      <br />
-                    </span>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+        <SplitEditor
+          people={persons}
+          selected={selected}
+          onTogglePerson={(person) =>
+            setSelected((current) => ({ ...current, [person]: current[person] === false }))
+          }
+          total={parsedAmount}
+          currency={currency}
+          rates={data.rates}
+          manual={manual}
+          onManual={chooseManual}
+          amounts={amounts}
+          onAmount={(person, value) => setAmounts((current) => ({ ...current, [person]: value }))}
+          newPerson={newPerson}
+          onNewPerson={setNewPerson}
+          onAddPerson={handleAddPerson}
+          splitOn={splitOn}
+          onToggleSplit={toggleSplit}
+        />
       </CardBlock>
 
       <Button className="h-12 w-full rounded-xl text-[15px]" onClick={handleSubmit}>

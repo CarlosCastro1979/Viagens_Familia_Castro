@@ -3,10 +3,11 @@
 import { CardBlock } from "@/components/field";
 import { CATEGORIES } from "@/lib/categories";
 import { formatEUR } from "@/lib/format";
+import { splitContributions } from "@/lib/split";
 import { useStore } from "@/lib/store";
 
 export default function SummaryPage() {
-  const { trip } = useStore();
+  const { trip, data } = useStore();
   const expenses = trip?.expenses ?? [];
   const paid = expenses
     .filter((item) => item.status === "paid")
@@ -20,10 +21,11 @@ export default function SummaryPage() {
   const splitExpenses = expenses.filter((item) => item.split);
   const personTotals: Record<string, { eur: number; count: number }> = {};
   splitExpenses.forEach((expense) => {
-    expense.split?.persons.forEach((person) => {
-      if (!personTotals[person]) personTotals[person] = { eur: 0, count: 0 };
-      personTotals[person].eur += expense.split?.shareEUR ?? 0;
-      personTotals[person].count += 1;
+    if (!expense.split) return;
+    splitContributions(expense.split, data.rates).forEach((share) => {
+      if (!personTotals[share.person]) personTotals[share.person] = { eur: 0, count: 0 };
+      personTotals[share.person].eur += share.eur;
+      personTotals[share.person].count += 1;
     });
   });
 

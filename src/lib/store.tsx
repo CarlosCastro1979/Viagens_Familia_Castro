@@ -59,7 +59,7 @@ type Store = {
   addPerson: (name: string) => boolean;
   removePerson: (name: string) => void;
   addExpense: (draft: ExpenseDraft) => void;
-  updateExpense: (id: number, draft: ExpenseDraft) => void;
+  updateExpense: (id: number, draft: ExpenseDraft, quiet?: boolean) => void;
   deleteExpense: (id: number) => void;
   saveRates: (rates: Rates) => void;
   exportJson: () => void;
@@ -330,7 +330,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }));
         showToast("✓ Despesa adicionada!");
       },
-      updateExpense(id, draft) {
+      updateExpense(id, draft, quiet) {
         persist((current) => ({
           ...current,
           trips: current.trips.map((item) => {
@@ -349,7 +349,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             };
           }),
         }));
-        showToast("✓ Despesa actualizada!");
+        if (!quiet) showToast("✓ Despesa actualizada!");
       },
       deleteExpense(id) {
         persist((current) => ({

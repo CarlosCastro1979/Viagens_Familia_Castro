@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Field, SelectField } from "@/components/field";
+import { SplitEditor } from "@/components/split-editor";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,7 +12,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { CATEGORIES, CURRENCIES } from "@/lib/categories";
-import { formatDate, formatEUR, formatOriginal, toEUR } from "@/lib/format";
+import { formatDate, formatEUR, formatOriginal } from "@/lib/format";
+import { isManualSplit, seedEqualAmounts, splitFromForm, splitSummary } from "@/lib/split";
 import { useStore } from "@/lib/store";
 import type { Currency, Expense, ExpenseStatus } from "@/lib/types";
 
@@ -44,8 +46,12 @@ export default function ExpensesPage() {
     notes: "",
   });
   const [splitOn, setSplitOn] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [newPerson, setNewPerson] = useState("");
+  const [savedNote, setSavedNote] = useState(false);
+  const baselineRef = useRef("");
 
   const persons = useMemo(() => {
     const fromTrip = trip?.persons ?? [];
@@ -77,6 +83,12 @@ export default function ExpensesPage() {
     });
     const hasSplit = Boolean(expense.split?.persons.length);
     setSplitOn(hasSplit);
+    setManual(isManualSplit(expense.split));
+    const nextAmounts: Record<string, string> = {};
+    expense.split?.shares?.forEach((share) => {
+      nextAmounts[share.person] = String(share.amount);
+    });
+    setAmounts(nextAmounts);
     const next: Record<string, boolean> = {};
     const names = [...new Set([...(trip?.persons ?? []), ...(expense.split?.persons ?? [])])];
     names.forEach((person) => {
@@ -84,6 +96,36 @@ export default function ExpensesPage() {
     });
     setSelected(next);
     setNewPerson("");
+    setSavedNote(false);
+    baselineRef.current = JSON.stringify({
+      desc: expense.desc,
+      cat: expense.cat,
+      status: expense.status,
+      amount: String(expense.amount),
+      currency: expense.currency,
+      date: expense.date,
+      notes: expense.notes,
+      splitOn: hasSplit,
+      manual: isManualSplit(expense.split),
+      amounts: nextAmounts,
+      selected: next,
+    });
+  }
+
+  function formSnapshot() {
+    return JSON.stringify({
+      desc: draft.desc,
+      cat: draft.cat,
+      status: draft.status,
+      amount: draft.amount,
+      currency: draft.currency,
+      date: draft.date,
+      notes: draft.notes,
+      splitOn,
+      manual,
+      amounts,
+      selected,
+    });
   }
 
   function toggleSplit() {
@@ -106,32 +148,53 @@ export default function ExpensesPage() {
     }
   }
 
-  function saveEdit() {
-    if (!editing) return;
-    const amount = parseFloat(draft.amount);
-    if (!draft.desc.trim() || !amount || amount <= 0) return;
-    let split = null;
-    if (splitOn && activePeople.length > 0) {
-      const shareOrig = amount / activePeople.length;
-      split = {
-        persons: activePeople,
-        shareOrig,
-        shareCurrency: draft.currency,
-        shareEUR: toEUR(shareOrig, draft.currency, data.rates),
-      };
-    }
-    updateExpense(editing.id, {
-      desc: draft.desc.trim(),
-      cat: draft.cat,
-      status: draft.status,
-      amount,
-      currency: draft.currency,
-      date: draft.date,
-      notes: draft.notes.trim(),
-      split,
-    });
-    setEditing(null);
+  function chooseManual(next: boolean) {
+    if (next && !manual) setAmounts(seedEqualAmounts(parsedAmount, activePeople));
+    setManual(next);
   }
+
+  function saveEdit(close: boolean, quiet = false) {
+    if (!editing) return false;
+    const amount = parseFloat(draft.amount);
+    if (!draft.desc.trim() || !amount || amount <= 0) return false;
+    updateExpense(
+      editing.id,
+      {
+        desc: draft.desc.trim(),
+        cat: draft.cat,
+        status: draft.status,
+        amount,
+        currency: draft.currency,
+        date: draft.date,
+        notes: draft.notes.trim(),
+        split: splitFromForm({
+          enabled: splitOn,
+          manual,
+          people: activePeople,
+          total: amount,
+          amounts,
+          currency: draft.currency,
+          rates: data.rates,
+        }),
+      },
+      quiet,
+    );
+    baselineRef.current = formSnapshot();
+    if (quiet) setSavedNote(true);
+    if (close) setEditing(null);
+    return true;
+  }
+
+  useEffect(() => {
+    if (!editing) return;
+    if (formSnapshot() === baselineRef.current) return;
+    const timer = window.setTimeout(() => {
+      saveEdit(false, true);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+    // Debounce reads the form values from this render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [amounts, draft, editing, manual, selected, splitOn]);
 
   return (
     <div>
@@ -183,7 +246,9 @@ export default function ExpensesPage() {
                     {expense.desc}
                     {expense.split ? (
                       <span className="ml-1 rounded-lg bg-[#e3f2fd] px-1.5 py-0.5 text-[10px] font-semibold text-[#1565c0]">
-                        👥 {expense.split.persons.length} pessoas
+                        {isManualSplit(expense.split)
+                          ? "à mão"
+                          : `👥 ${expense.split.persons.length} pessoas`}
                       </span>
                     ) : null}
                   </p>
@@ -194,10 +259,7 @@ export default function ExpensesPage() {
                     <p className="text-[11px] text-muted-foreground italic">{expense.notes}</p>
                   ) : null}
                   {expense.split ? (
-                    <p className="mt-0.5 text-[11px] text-[#1565c0]">
-                      Tua parte: {formatOriginal(expense.split.shareOrig, expense.split.shareCurrency)}{" "}
-                      = {formatEUR(expense.split.shareEUR)} · {expense.split.persons.join(", ")}
-                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#1565c0]">{splitSummary(expense.split)}</p>
                   ) : null}
                   <span
                     className={`mt-1 inline-block rounded-lg px-1.5 py-0.5 text-[10px] font-bold ${
@@ -234,7 +296,14 @@ export default function ExpensesPage() {
         </div>
       )}
 
-      <Dialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)}>
+      <Dialog
+        open={!!editing}
+        onOpenChange={(open) => {
+          if (open) return;
+          if (formSnapshot() !== baselineRef.current) saveEdit(false, true);
+          setEditing(null);
+        }}
+      >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>✏️ Editar Despesa</DialogTitle>
@@ -317,99 +386,33 @@ export default function ExpensesPage() {
               <p className="mb-2 text-[11px] font-bold tracking-[0.07em] text-muted-foreground uppercase">
                 Divisão de Custos
               </p>
-              <p className="mb-2.5 text-[13px] text-muted-foreground">
-                Activa para adicionar ou alterar o split com outras pessoas.
-              </p>
-              <div className="mb-3 flex items-center gap-2.5">
-                <div className="flex-1 text-sm font-semibold">Dividir esta despesa?</div>
-                <button
-                  type="button"
-                  onClick={toggleSplit}
-                  className="relative h-[26px] w-12 shrink-0 rounded-[13px]"
-                  style={{ background: splitOn ? "#2d9e6e" : "#ddd" }}
-                >
-                  <span
-                    className="absolute top-0.5 size-[22px] rounded-full bg-white shadow"
-                    style={{ left: splitOn ? 24 : 2 }}
-                  />
-                </button>
-              </div>
-              {splitOn ? (
-                <div>
-                  <p className="mb-2 text-[11px] font-bold tracking-[0.07em] text-muted-foreground uppercase">
-                    Pessoas que participam
-                  </p>
-                  {persons.length === 0 ? (
-                    <p className="py-2 text-[13px] text-muted-foreground">
-                      Adiciona uma pessoa abaixo para dividir
-                    </p>
-                  ) : (
-                    persons.map((person) => {
-                      const on = selected[person] !== false;
-                      return (
-                        <button
-                          key={person}
-                          type="button"
-                          onClick={() =>
-                            setSelected((current) => ({ ...current, [person]: !on }))
-                          }
-                          className="flex w-full items-center gap-2 border-b border-[#f0f0f0] py-1.5 last:border-0"
-                        >
-                          <span
-                            className={`flex size-[22px] items-center justify-center rounded-md border-2 text-xs text-white ${
-                              on ? "border-[#2d9e6e] bg-[#2d9e6e]" : "border-[#e0e0e0]"
-                            }`}
-                          >
-                            {on ? "✓" : ""}
-                          </span>
-                          <span className="flex-1 text-left text-sm font-medium">{person}</span>
-                        </button>
-                      );
-                    })
-                  )}
-                  <div className="mt-2.5 flex gap-2">
-                    <Input
-                      value={newPerson}
-                      onChange={(event) => setNewPerson(event.target.value)}
-                      placeholder="Adicionar pessoa..."
-                      className="h-10 flex-1 bg-white"
-                    />
-                    <Button className="h-10 w-11 text-xl" onClick={handleAddPerson}>
-                      +
-                    </Button>
-                  </div>
-                  {activePeople.length > 0 && parsedAmount > 0 ? (
-                    <div className="mt-2.5 rounded-lg bg-[#e3f2fd] px-2.5 py-2 text-xs text-[#1565c0]">
-                      <strong>
-                        Divisão igual entre {activePeople.length} pessoa
-                        {activePeople.length > 1 ? "s" : ""}:
-                      </strong>
-                      <br />
-                      {activePeople.map((person) => {
-                        const share = parsedAmount / activePeople.length;
-                        return (
-                          <span key={person}>
-                            👤 {person}:{" "}
-                            <strong>
-                              {formatOriginal(share, draft.currency)} (
-                              {formatEUR(toEUR(share, draft.currency, data.rates))})
-                            </strong>
-                            <br />
-                          </span>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
+              <SplitEditor
+                people={persons}
+                selected={selected}
+                onTogglePerson={(person) =>
+                  setSelected((current) => ({ ...current, [person]: current[person] === false }))
+                }
+                total={parsedAmount}
+                currency={draft.currency}
+                rates={data.rates}
+                manual={manual}
+                onManual={chooseManual}
+                amounts={amounts}
+                onAmount={(person, value) =>
+                  setAmounts((current) => ({ ...current, [person]: value }))
+                }
+                newPerson={newPerson}
+                onNewPerson={setNewPerson}
+                onAddPerson={handleAddPerson}
+                splitOn={splitOn}
+                onToggleSplit={toggleSplit}
+              />
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <Button variant="destructive" className="h-11" onClick={() => setEditing(null)}>
-                Cancelar
-              </Button>
-              <Button className="h-11" onClick={saveEdit}>
-                ✓ Guardar
+            <div className="flex items-center justify-between gap-2.5 pt-1">
+              <p className="text-[11px] text-muted-foreground">{savedNote ? "Guardado" : "Guarda sozinho"}</p>
+              <Button className="h-11 px-5" onClick={() => saveEdit(true)}>
+                ✓ Fechar
               </Button>
             </div>
           </div>
