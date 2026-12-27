@@ -17,6 +17,7 @@ import {
   canSyncInline,
   compressImage,
   deleteFile,
+  getFile,
   newFileId,
   programFileId,
   putFile,
@@ -132,6 +133,9 @@ let syncStatus: SyncStatus = "local";
 let syncError: string | null = null;
 const syncListeners = new Set<() => void>();
 let saveTimer: number | null = null;
+let dataRevision = 0;
+let unsyncedLocal = false;
+let cloudSaveInFlight = 0;
 
 function emit() {
   for (const listener of listeners) listener();
@@ -162,29 +166,66 @@ function subscribe(listener: () => void) {
 }
 
 function writeLocal(next: AppData) {
+  dataRevision += 1;
   memory = next;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   emit();
 }
 
-function queueCloudSave(data: AppData) {
+function cloudBusy() {
+  return Boolean(saveTimer) || cloudSaveInFlight > 0 || unsyncedLocal;
+}
+
+function queueCloudSave() {
   const config = readCloudConfig();
   if (!config.key) {
+    unsyncedLocal = false;
     setSync("local");
     return;
   }
+  unsyncedLocal = true;
   if (saveTimer) window.clearTimeout(saveTimer);
   setSync("saving");
   saveTimer = window.setTimeout(() => {
-    void saveToCloud(data, config)
-      .then(() => setSync("cloud"))
-      .catch((error: Error) => setSync("error", error.message));
+    saveTimer = null;
+    void flushCloudSave();
   }, 400);
+}
+
+async function flushCloudSave() {
+  const config = readCloudConfig();
+  if (!config.key) {
+    unsyncedLocal = false;
+    setSync("local");
+    return;
+  }
+  if (cloudSaveInFlight > 0) {
+    unsyncedLocal = true;
+    return;
+  }
+  cloudSaveInFlight += 1;
+  const revision = dataRevision;
+  try {
+    await saveToCloud(getSnapshot(), config);
+    if (dataRevision === revision && !saveTimer) {
+      unsyncedLocal = false;
+      setSync("cloud");
+    } else {
+      queueCloudSave();
+    }
+  } catch (error) {
+    setSync("error", error instanceof Error ? error.message : "Erro na nuvem");
+  } finally {
+    cloudSaveInFlight -= 1;
+    if (unsyncedLocal && !saveTimer && cloudSaveInFlight === 0 && syncStatus !== "error") {
+      queueCloudSave();
+    }
+  }
 }
 
 function write(next: AppData) {
   writeLocal(next);
-  queueCloudSave(next);
+  queueCloudSave();
 }
 
 function persist(updater: (current: AppData) => AppData) {
@@ -207,6 +248,17 @@ function recalcTrip(trip: Trip, rates: Rates): Trip {
   };
 }
 
+function imageMime(file: File) {
+  if (file.type.startsWith("image/")) return file.type;
+  const name = file.name.toLowerCase();
+  if (name.endsWith(".png")) return "image/png";
+  if (name.endsWith(".jpg") || name.endsWith(".jpeg")) return "image/jpeg";
+  if (name.endsWith(".webp")) return "image/webp";
+  if (name.endsWith(".gif")) return "image/gif";
+  if (name.endsWith(".heic") || name.endsWith(".heif")) return "image/heic";
+  return "";
+}
+
 async function hydrateFromCloud() {
   const config = readCloudConfig();
   if (!config.key) {
@@ -215,12 +267,19 @@ async function hydrateFromCloud() {
     setSync("local");
     return;
   }
+  if (cloudBusy()) return;
+  const seen = dataRevision;
   setSync("loading");
   try {
     const remote = await seedCloudIfEmpty(getSnapshot(), config);
+    if (dataRevision !== seen || cloudBusy()) {
+      if (unsyncedLocal || saveTimer || cloudSaveInFlight > 0) setSync("saving");
+      else setSync("cloud");
+      return;
+    }
     const merged = prepareData(remote);
     writeLocal(merged.data);
-    if (merged.changed) queueCloudSave(merged.data);
+    if (merged.changed) queueCloudSave();
     else setSync("cloud");
   } catch (error) {
     setSync("error", error instanceof Error ? error.message : "Erro na nuvem");
@@ -230,12 +289,14 @@ async function hydrateFromCloud() {
 async function filesToAttachments(files: File[]) {
   const attachments: Attachment[] = [];
   for (const file of files) {
-    const mime = file.type || "application/octet-stream";
+    const image = imageMime(file);
+    const mime = file.type || image || "application/octet-stream";
     const allowed =
-      mime.startsWith("image/") || mime === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+      Boolean(image) || mime === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
     if (!allowed) throw new Error("Só fotos ou PDF.");
     if (file.size > MAX_FILE_BYTES) throw new Error("Ficheiro maior que 8 MB.");
-    const blob = mime.startsWith("image/") ? await compressImage(file) : file;
+    const source = image && !file.type.startsWith("image/") ? new File([file], file.name, { type: image }) : file;
+    const blob = image ? await compressImage(source) : file;
     const id = newFileId();
     await putFile({
       id,
@@ -244,16 +305,31 @@ async function filesToAttachments(files: File[]) {
       mime: blob.type || mime,
       size: blob.size,
     });
-    const attachment: Attachment = {
+    attachments.push({
       id,
       name: file.name,
       mime: blob.type || mime,
       size: blob.size,
-    };
-    if (canSyncInline(blob.size)) attachment.dataUrl = await blobToDataUrl(blob);
-    attachments.push(attachment);
+    });
   }
   return attachments;
+}
+
+async function withInlineCopies(attachments: Attachment[]) {
+  const next: Attachment[] = [];
+  for (const attachment of attachments) {
+    if (!canSyncInline(attachment.size)) {
+      next.push(attachment);
+      continue;
+    }
+    const stored = await getFile(attachment.id);
+    if (!stored) {
+      next.push(attachment);
+      continue;
+    }
+    next.push({ ...attachment, dataUrl: await blobToDataUrl(stored.blob) });
+  }
+  return next;
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -450,25 +526,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!files.length) return;
         try {
           const attachments = await filesToAttachments(files);
-          persist((current) => ({
-            ...current,
-            trips: current.trips.map((item) =>
-              item.id === current.activeTrip
-                ? {
-                    ...item,
-                    expenses: item.expenses.map((expense) =>
-                      expense.id === expenseId
-                        ? {
-                            ...expense,
-                            attachments: [...(expense.attachments ?? []), ...attachments],
-                          }
-                        : expense,
-                    ),
-                  }
-                : item,
-            ),
-          }));
+          const attach = (items: Attachment[]) =>
+            persist((current) => ({
+              ...current,
+              trips: current.trips.map((item) =>
+                item.id === current.activeTrip
+                  ? {
+                      ...item,
+                      expenses: item.expenses.map((expense) =>
+                        expense.id === expenseId
+                          ? {
+                              ...expense,
+                              attachments: [
+                                ...(expense.attachments ?? []).filter(
+                                  (attachment) => !items.some((itemAttachment) => itemAttachment.id === attachment.id),
+                                ),
+                                ...items,
+                              ],
+                            }
+                          : expense,
+                      ),
+                    }
+                  : item,
+              ),
+            }));
+          attach(attachments);
           showToast(attachments.length === 1 ? "✓ Ficheiro guardado" : "✓ Ficheiros guardados");
+          const synced = await withInlineCopies(attachments);
+          if (synced.some((attachment, index) => attachment.dataUrl !== attachments[index]?.dataUrl)) {
+            attach(synced);
+          }
         } catch (error) {
           showToast(error instanceof Error ? error.message : "Erro a guardar o ficheiro");
         }
@@ -603,6 +690,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         showToast(syncStatus === "cloud" ? "✓ Ligado ao Supabase" : "Ligação guardada");
       },
       async syncNow() {
+        if (saveTimer) {
+          window.clearTimeout(saveTimer);
+          saveTimer = null;
+        }
+        while (cloudSaveInFlight > 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, 40));
+        }
+        if (unsyncedLocal) await flushCloudSave();
         await hydrateFromCloud();
         if (syncStatus === "cloud") showToast("✓ Sincronizado");
         else if (syncStatus === "error") showToast(syncError || "Erro na nuvem");

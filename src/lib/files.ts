@@ -89,23 +89,44 @@ export function canSyncInline(size: number) {
   return size > 0 && size <= SYNC_LIMIT;
 }
 
+function jpegFromCanvas(canvas: HTMLCanvasElement, quality: number) {
+  return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+}
+
 export async function compressImage(file: File): Promise<Blob> {
   if (!file.type.startsWith("image/")) return file;
   const bitmap = await createImageBitmap(file);
-  const max = 1600;
-  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
-  const width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = Math.max(1, Math.round(bitmap.height * scale));
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return file;
-  ctx.drawImage(bitmap, 0, 0, width, height);
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", 0.78),
-  );
-  return blob && blob.size < file.size ? blob : file;
+  if (file.type === "image/jpeg" && file.size <= 400_000 && Math.max(bitmap.width, bitmap.height) <= 1600) {
+    bitmap.close();
+    return file;
+  }
+
+  let max = 1600;
+  let best: Blob | null = null;
+  while (max >= 900) {
+    const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) break;
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    for (const quality of [0.78, 0.66, 0.54]) {
+      const blob = await jpegFromCanvas(canvas, quality);
+      if (!blob) continue;
+      if (!best || blob.size < best.size) best = blob;
+      if (blob.size <= 400_000) {
+        bitmap.close();
+        return blob.size < file.size ? blob : file;
+      }
+    }
+    max -= 250;
+  }
+  bitmap.close();
+  if (best && best.size < file.size) return best;
+  return file;
 }
 
 export function newFileId() {

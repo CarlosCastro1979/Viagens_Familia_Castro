@@ -56,6 +56,7 @@ export default function ExpensesPage() {
   const [newPerson, setNewPerson] = useState("");
   const [savedNote, setSavedNote] = useState(false);
   const [viewing, setViewing] = useState<Attachment | null>(null);
+  const [pendingNames, setPendingNames] = useState<string[]>([]);
   const baselineRef = useRef("");
   const editingLive = trip?.expenses.find((expense) => expense.id === editing?.id) ?? editing;
 
@@ -401,8 +402,11 @@ export default function ExpensesPage() {
 
             <AttachmentPicker
               attachments={editingLive?.attachments}
+              pendingNames={pendingNames}
               onPick={(files) => {
-                if (editing) void addExpenseFiles(editing.id, files);
+                if (!editing) return;
+                setPendingNames(files.map((file) => file.name));
+                void addExpenseFiles(editing.id, files).finally(() => setPendingNames([]));
               }}
               onOpen={setViewing}
               onRemove={(attachment) => {

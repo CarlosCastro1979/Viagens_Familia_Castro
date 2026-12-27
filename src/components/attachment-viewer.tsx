@@ -17,7 +17,9 @@ export function AttachmentViewer({
   attachment: Attachment | null;
   onClose: () => void;
 }) {
-  const [url, setUrl] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<{ id: string; url: string | null } | null>(null);
+  const url = attachment && loaded?.id === attachment.id ? loaded.url : null;
+  const loading = attachment != null && loaded?.id !== attachment.id;
 
   useEffect(() => {
     let active = true;
@@ -29,7 +31,7 @@ export function AttachmentViewer({
         return;
       }
       objectUrl = next && next.startsWith("blob:") ? next : null;
-      setUrl(next);
+      setLoaded({ id: attachment.id, url: next });
     });
     return () => {
       active = false;
@@ -43,7 +45,9 @@ export function AttachmentViewer({
         <DialogHeader>
           <DialogTitle>{attachment?.name || "Ficheiro"}</DialogTitle>
         </DialogHeader>
-        {!attachment ? null : !url ? (
+        {!attachment ? null : loading ? (
+          <p className="text-sm text-muted-foreground">A abrir o ficheiro…</p>
+        ) : !url ? (
           <p className="text-sm text-muted-foreground">
             Este ficheiro está noutro telemóvel. Abre-o no aparelho onde o juntaste, ou volta a
             anexar aqui.

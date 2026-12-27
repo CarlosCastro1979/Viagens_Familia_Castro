@@ -74,7 +74,7 @@ export function AttachmentPicker({
           ))}
           {pendingNames?.map((name) => (
             <p key={name} className="truncate text-[12px] text-muted-foreground">
-              📎 {name}
+              📎 {name} · a guardar…
             </p>
           ))}
         </div>
