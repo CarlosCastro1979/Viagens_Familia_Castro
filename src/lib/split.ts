@@ -1,11 +1,9 @@
-import { formatEUR, formatOriginal, toEUR } from "@/lib/format";
+import { formatEUR, formatOriginal, roundMoney, toEUR } from "@/lib/format";
 import type { Currency, Rates, Split } from "@/lib/types";
 
 export type ShareDraft = { person: string; amount: number };
 
-export function roundMoney(value: number) {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
+export { roundMoney };
 
 export function seedEqualAmounts(total: number, people: string[]) {
   const amounts: Record<string, string> = {};

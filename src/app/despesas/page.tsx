@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AttachmentPicker } from "@/components/attachment-picker";
+import { AttachmentViewer } from "@/components/attachment-viewer";
 import { Field, SelectField } from "@/components/field";
 import { SplitEditor } from "@/components/split-editor";
 import { Button } from "@/components/ui/button";
@@ -14,8 +16,9 @@ import { Input } from "@/components/ui/input";
 import { CATEGORIES, CURRENCIES } from "@/lib/categories";
 import { formatDate, formatEUR, formatOriginal } from "@/lib/format";
 import { isManualSplit, seedEqualAmounts, splitFromForm, splitSummary } from "@/lib/split";
+import { joaoShareLabel } from "@/lib/settle";
 import { useStore } from "@/lib/store";
-import type { Currency, Expense, ExpenseStatus } from "@/lib/types";
+import type { Attachment, Currency, Expense, ExpenseStatus } from "@/lib/types";
 
 const FILTERS = [
   { id: "all", label: "Todos" },
@@ -33,7 +36,8 @@ const FILTERS = [
 ];
 
 export default function ExpensesPage() {
-  const { trip, data, updateExpense, deleteExpense, addPerson } = useStore();
+  const { trip, data, updateExpense, deleteExpense, addPerson, addExpenseFiles, removeExpenseFile } =
+    useStore();
   const [filter, setFilter] = useState("all");
   const [editing, setEditing] = useState<Expense | null>(null);
   const [draft, setDraft] = useState({
@@ -51,7 +55,9 @@ export default function ExpensesPage() {
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [newPerson, setNewPerson] = useState("");
   const [savedNote, setSavedNote] = useState(false);
+  const [viewing, setViewing] = useState<Attachment | null>(null);
   const baselineRef = useRef("");
+  const editingLive = trip?.expenses.find((expense) => expense.id === editing?.id) ?? editing;
 
   const persons = useMemo(() => {
     const fromTrip = trip?.persons ?? [];
@@ -261,6 +267,17 @@ export default function ExpensesPage() {
                   {expense.split ? (
                     <p className="mt-0.5 text-[11px] text-[#1565c0]">{splitSummary(expense.split)}</p>
                   ) : null}
+                  {joaoShareLabel(expense, data.rates) ? (
+                    <p className="mt-0.5 text-[11px] font-semibold text-[#1a6b4a]">
+                      João paga {joaoShareLabel(expense, data.rates)}
+                    </p>
+                  ) : null}
+                  {expense.attachments?.length ? (
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      📎 {expense.attachments.length} ficheiro
+                      {expense.attachments.length !== 1 ? "s" : ""}
+                    </p>
+                  ) : null}
                   <span
                     className={`mt-1 inline-block rounded-lg px-1.5 py-0.5 text-[10px] font-bold ${
                       paid ? "bg-[#e8f5e9] text-[#1a6b4a]" : "bg-[#fff3e0] text-[#e67e22]"
@@ -382,6 +399,17 @@ export default function ExpensesPage() {
               />
             </Field>
 
+            <AttachmentPicker
+              attachments={editingLive?.attachments}
+              onPick={(files) => {
+                if (editing) void addExpenseFiles(editing.id, files);
+              }}
+              onOpen={setViewing}
+              onRemove={(attachment) => {
+                if (editing) void removeExpenseFile(editing.id, attachment.id);
+              }}
+            />
+
             <div className="rounded-[14px] border border-[#eee] bg-[#fafafa] px-3 py-2.5">
               <p className="mb-2 text-[11px] font-bold tracking-[0.07em] text-muted-foreground uppercase">
                 Divisão de Custos
@@ -418,6 +446,11 @@ export default function ExpensesPage() {
           </div>
         </DialogContent>
       </Dialog>
+      <AttachmentViewer
+        key={viewing?.id ?? "none"}
+        attachment={viewing}
+        onClose={() => setViewing(null)}
+      />
     </div>
   );
 }

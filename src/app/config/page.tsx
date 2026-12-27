@@ -5,6 +5,7 @@ import { CardBlock } from "@/components/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDate, formatEUR } from "@/lib/format";
+import { CARLOS, JOAO } from "@/lib/household";
 import { useStore } from "@/lib/store";
 
 export default function ConfigPage() {
@@ -191,15 +192,17 @@ export default function ConfigPage() {
               className="flex items-center justify-between border-b border-[#f0f0f0] py-1.5 last:border-0"
             >
               <span className="text-sm font-medium">👤 {person}</span>
-              <button
-                type="button"
-                className="text-lg text-[#ccc]"
-                onClick={() => {
-                  if (confirm(`Remover ${person}?`)) removePerson(person);
-                }}
-              >
-                ×
-              </button>
+              {person === CARLOS || person === JOAO ? null : (
+                <button
+                  type="button"
+                  className="text-lg text-[#ccc]"
+                  onClick={() => {
+                    if (confirm(`Remover ${person}?`)) removePerson(person);
+                  }}
+                >
+                  ×
+                </button>
+              )}
             </div>
           ))
         )}

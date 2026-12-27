@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { AttachmentPicker } from "@/components/attachment-picker";
 import { CardBlock, Field, SelectField } from "@/components/field";
 import { SplitEditor } from "@/components/split-editor";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,7 @@ import { useStore } from "@/lib/store";
 import type { Currency, ExpenseStatus } from "@/lib/types";
 
 export default function AddExpensePage() {
-  const { trip, data, addExpense, addPerson, showToast } = useStore();
+  const { trip, data, addExpense, addExpenseFiles, addPerson, showToast } = useStore();
   const [desc, setDesc] = useState("");
   const [cat, setCat] = useState("motorhome");
   const [status, setStatus] = useState<ExpenseStatus>("forecast");
@@ -25,6 +26,7 @@ export default function AddExpensePage() {
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [newPerson, setNewPerson] = useState("");
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 
   const persons = trip?.persons ?? [];
   const parsedAmount = parseFloat(amount) || 0;
@@ -80,7 +82,7 @@ export default function AddExpensePage() {
       rates: data.rates,
     });
 
-    addExpense({
+    const expenseId = addExpense({
       desc: desc.trim(),
       cat,
       status,
@@ -90,6 +92,7 @@ export default function AddExpensePage() {
       notes: notes.trim(),
       split,
     });
+    if (expenseId && pendingFiles.length) void addExpenseFiles(expenseId, pendingFiles);
     setDesc("");
     setAmount("");
     setNotes("");
@@ -98,6 +101,7 @@ export default function AddExpensePage() {
     setManual(false);
     setAmounts({});
     setSelected({});
+    setPendingFiles([]);
   }
 
   function chooseManual(next: boolean) {
@@ -192,6 +196,10 @@ export default function AddExpensePage() {
               className="h-10 bg-[#fafafa] text-[15px]"
             />
           </Field>
+          <AttachmentPicker
+            pendingNames={pendingFiles.map((file) => file.name)}
+            onPick={(files) => setPendingFiles((current) => [...current, ...files])}
+          />
         </div>
       </CardBlock>
 

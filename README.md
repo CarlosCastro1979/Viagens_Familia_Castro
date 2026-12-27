@@ -2,6 +2,8 @@
 
 Caderno de despesas de viagens. Corre no **GitHub Pages**. Não usa Vercel.
 
+Em cada despesa podes juntar fotos ou PDFs (reservas, bilhetes). O separador **Programa** mostra o guião dia a dia. As contas dividem-se entre Carlos e João. No **Resumo**, o símbolo da moeda fica em cima e os valores seguem a moeda escolhida. Uma lista escolhe Carlos ou João e mostra as despesas dessa pessoa por categoria, com emoji, título, data e valor, e envio por WhatsApp. O quadro **Por Categoria** mostra o total e as despesas de cada categoria. O quadro **Quem paga** soma todas as despesas lançadas.
+
 Os dados ficam no telemóvel; o **Supabase** é opcional e configura-se em **Câmbios** (URL, chave Publishable e row id). Nada disso vem embutido na app.
 
 ## Link no telemóvel

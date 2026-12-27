@@ -10,8 +10,20 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { AUSTRALIA_PROGRAM, AUSTRALIA_TRIP_ID } from "@/data/australia-program";
 import { SEED } from "@/data/seed";
+import {
+  blobToDataUrl,
+  canSyncInline,
+  compressImage,
+  deleteFile,
+  newFileId,
+  programFileId,
+  putFile,
+} from "@/lib/files";
 import { toEUR } from "@/lib/format";
+import { CARLOS, HOUSEHOLD, JOAO, stripPersonFromSplit, withHousehold } from "@/lib/household";
+import { extractPdfText, parseProgramText } from "@/lib/program";
 import {
   readCloudConfig,
   saveToCloud,
@@ -21,15 +33,18 @@ import {
 } from "@/lib/supabase";
 import type {
   AppData,
+  Attachment,
   Currency,
   Expense,
   ExpenseStatus,
   Rates,
   Split,
   Trip,
+  TripProgram,
 } from "@/lib/types";
 
 const STORAGE_KEY = "familia_castro_trips";
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 export type SyncStatus = "loading" | "local" | "saving" | "cloud" | "error";
 
@@ -42,6 +57,7 @@ type ExpenseDraft = {
   date: string;
   notes: string;
   split: Split | null;
+  attachments?: Attachment[];
 };
 
 type Store = {
@@ -58,9 +74,12 @@ type Store = {
   deleteTrip: (id: number) => void;
   addPerson: (name: string) => boolean;
   removePerson: (name: string) => void;
-  addExpense: (draft: ExpenseDraft) => void;
+  addExpense: (draft: ExpenseDraft) => number | null;
   updateExpense: (id: number, draft: ExpenseDraft, quiet?: boolean) => void;
   deleteExpense: (id: number) => void;
+  addExpenseFiles: (expenseId: number, files: File[]) => Promise<void>;
+  removeExpenseFile: (expenseId: number, attachmentId: string) => Promise<void>;
+  saveTripProgram: (file: File) => Promise<void>;
   saveRates: (rates: Rates) => void;
   exportJson: () => void;
   importJson: (raw: string) => boolean;
@@ -75,14 +94,35 @@ function cloneSeed() {
   return structuredClone(SEED);
 }
 
+function isAustraliaTrip(trip: Trip) {
+  return trip.id === AUSTRALIA_TRIP_ID || /austral/i.test(trip.name);
+}
+
+function withDefaultProgram(data: AppData): { data: AppData; changed: boolean } {
+  let changed = false;
+  const trips = data.trips.map((trip) => {
+    if (trip.program?.days?.length) return trip;
+    if (!isAustraliaTrip(trip)) return trip;
+    changed = true;
+    return { ...trip, program: AUSTRALIA_PROGRAM };
+  });
+  return { data: changed ? { ...data, trips } : data, changed };
+}
+
+function prepareData(data: AppData): { data: AppData; changed: boolean } {
+  const program = withDefaultProgram(data);
+  const household = withHousehold(program.data);
+  return { data: household.data, changed: program.changed || household.changed };
+}
+
 function readStored(): AppData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return cloneSeed();
+    if (!raw) return prepareData(cloneSeed()).data;
     const parsed = JSON.parse(raw) as AppData;
-    return parsed?.trips ? parsed : cloneSeed();
+    return prepareData(parsed?.trips ? parsed : cloneSeed()).data;
   } catch {
-    return cloneSeed();
+    return prepareData(cloneSeed()).data;
   }
 }
 
@@ -170,17 +210,50 @@ function recalcTrip(trip: Trip, rates: Rates): Trip {
 async function hydrateFromCloud() {
   const config = readCloudConfig();
   if (!config.key) {
+    const local = prepareData(getSnapshot());
+    if (local.changed) writeLocal(local.data);
     setSync("local");
     return;
   }
   setSync("loading");
   try {
     const remote = await seedCloudIfEmpty(getSnapshot(), config);
-    writeLocal(remote);
-    setSync("cloud");
+    const merged = prepareData(remote);
+    writeLocal(merged.data);
+    if (merged.changed) queueCloudSave(merged.data);
+    else setSync("cloud");
   } catch (error) {
     setSync("error", error instanceof Error ? error.message : "Erro na nuvem");
   }
+}
+
+async function filesToAttachments(files: File[]) {
+  const attachments: Attachment[] = [];
+  for (const file of files) {
+    const mime = file.type || "application/octet-stream";
+    const allowed =
+      mime.startsWith("image/") || mime === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    if (!allowed) throw new Error("Só fotos ou PDF.");
+    if (file.size > MAX_FILE_BYTES) throw new Error("Ficheiro maior que 8 MB.");
+    const blob = mime.startsWith("image/") ? await compressImage(file) : file;
+    const id = newFileId();
+    await putFile({
+      id,
+      blob,
+      name: file.name,
+      mime: blob.type || mime,
+      size: blob.size,
+    });
+    const attachment: Attachment = {
+      id,
+      name: file.name,
+      mime: blob.type || mime,
+      size: blob.size,
+    };
+    if (canSyncInline(blob.size)) attachment.dataUrl = await blobToDataUrl(blob);
+    attachments.push(attachment);
+  }
+  return attachments;
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -271,7 +344,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           end,
           icon,
           expenses: [],
-          persons: ["Carlos"],
+          persons: [...HOUSEHOLD],
         };
         persist((current) => ({
           ...current,
@@ -297,6 +370,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const currentTrip =
           getSnapshot().trips.find((item) => item.id === getSnapshot().activeTrip) ?? null;
         if (!trimmed || !currentTrip) return false;
+        if (trimmed === "Mulher" || trimmed === "Marta") {
+          showToast("As contas são só entre Carlos e João");
+          return false;
+        }
         if ((currentTrip.persons || []).includes(trimmed)) {
           showToast("Pessoa já existe");
           return false;
@@ -305,7 +382,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ...current,
           trips: current.trips.map((item) =>
             item.id === current.activeTrip
-              ? { ...item, persons: [...(item.persons || ["Carlos"]), trimmed] }
+              ? { ...item, persons: [...(item.persons || [...HOUSEHOLD]), trimmed] }
               : item,
           ),
         }));
@@ -314,7 +391,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       addExpense(draft) {
         const current = getSnapshot();
         const currentTrip = current.trips.find((item) => item.id === current.activeTrip);
-        if (!currentTrip) return;
+        if (!currentTrip) return null;
         const expense: Expense = {
           id: Date.now(),
           ...draft,
@@ -329,6 +406,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ),
         }));
         showToast("✓ Despesa adicionada!");
+        return expense.id;
       },
       updateExpense(id, draft, quiet) {
         persist((current) => ({
@@ -342,6 +420,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                   ? {
                       ...expense,
                       ...draft,
+                      attachments: draft.attachments ?? expense.attachments,
                       eur: toEUR(draft.amount, draft.currency, current.rates),
                     }
                   : expense,
@@ -352,21 +431,129 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!quiet) showToast("✓ Despesa actualizada!");
       },
       deleteExpense(id) {
+        const currentTrip =
+          getSnapshot().trips.find((item) => item.id === getSnapshot().activeTrip) ?? null;
+        const expense = currentTrip?.expenses.find((item) => item.id === id);
         persist((current) => ({
           ...current,
           trips: current.trips.map((item) =>
             item.id === current.activeTrip
-              ? { ...item, expenses: item.expenses.filter((expense) => expense.id !== id) }
+              ? { ...item, expenses: item.expenses.filter((itemExpense) => itemExpense.id !== id) }
               : item,
           ),
         }));
+        expense?.attachments?.forEach((attachment) => {
+          void deleteFile(attachment.id);
+        });
       },
-      removePerson(name) {
+      async addExpenseFiles(expenseId, files) {
+        if (!files.length) return;
+        try {
+          const attachments = await filesToAttachments(files);
+          persist((current) => ({
+            ...current,
+            trips: current.trips.map((item) =>
+              item.id === current.activeTrip
+                ? {
+                    ...item,
+                    expenses: item.expenses.map((expense) =>
+                      expense.id === expenseId
+                        ? {
+                            ...expense,
+                            attachments: [...(expense.attachments ?? []), ...attachments],
+                          }
+                        : expense,
+                    ),
+                  }
+                : item,
+            ),
+          }));
+          showToast(attachments.length === 1 ? "✓ Ficheiro guardado" : "✓ Ficheiros guardados");
+        } catch (error) {
+          showToast(error instanceof Error ? error.message : "Erro a guardar o ficheiro");
+        }
+      },
+      async removeExpenseFile(expenseId, attachmentId) {
         persist((current) => ({
           ...current,
           trips: current.trips.map((item) =>
             item.id === current.activeTrip
-              ? { ...item, persons: (item.persons || []).filter((person) => person !== name) }
+              ? {
+                  ...item,
+                  expenses: item.expenses.map((expense) =>
+                    expense.id === expenseId
+                      ? {
+                          ...expense,
+                          attachments: (expense.attachments ?? []).filter(
+                            (attachment) => attachment.id !== attachmentId,
+                          ),
+                        }
+                      : expense,
+                  ),
+                }
+              : item,
+          ),
+        }));
+        await deleteFile(attachmentId);
+        showToast("Ficheiro removido");
+      },
+      async saveTripProgram(file) {
+        const currentTrip =
+          getSnapshot().trips.find((item) => item.id === getSnapshot().activeTrip) ?? null;
+        if (!currentTrip) {
+          showToast("Selecciona uma viagem");
+          return;
+        }
+        if (file.size > MAX_FILE_BYTES) {
+          showToast("O PDF é maior que 8 MB.");
+          return;
+        }
+        try {
+          const text = await extractPdfText(file);
+          const program: TripProgram = parseProgramText(text, {
+            start: currentTrip.start,
+            end: currentTrip.end,
+            fileName: file.name,
+          });
+          if (!program.days.length) {
+            showToast("Não encontrei dias no PDF. Tenta outro ficheiro.");
+            return;
+          }
+          await putFile({
+            id: programFileId(currentTrip.id),
+            blob: file,
+            name: file.name,
+            mime: file.type || "application/pdf",
+            size: file.size,
+          });
+          persist((current) => ({
+            ...current,
+            trips: current.trips.map((item) =>
+              item.id === currentTrip.id ? { ...item, program } : item,
+            ),
+          }));
+          showToast(`✓ Programa com ${program.days.length} dias`);
+        } catch (error) {
+          showToast(error instanceof Error ? error.message : "Erro a ler o PDF");
+        }
+      },
+      removePerson(name) {
+        if (name === CARLOS || name === JOAO) {
+          showToast("Carlos e João ficam na conta");
+          return;
+        }
+        persist((current) => ({
+          ...current,
+          trips: current.trips.map((item) =>
+            item.id === current.activeTrip
+              ? {
+                  ...item,
+                  persons: (item.persons || []).filter((person) => person !== name),
+                  expenses: item.expenses.map((expense) => ({
+                    ...expense,
+                    split: stripPersonFromSplit(expense.split, name, current.rates),
+                  })),
+                }
               : item,
           ),
         }));
@@ -398,7 +585,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             showToast("JSON inválido");
             return false;
           }
-          write(parsed);
+          write(prepareData(parsed).data);
           showToast("✓ Dados importados!");
           return true;
         } catch {

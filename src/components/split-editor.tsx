@@ -46,7 +46,7 @@ export function SplitEditor({
   return (
     <div>
       <p className="mb-2.5 text-[13px] text-muted-foreground">
-        Partes iguais por defeito. Ajusta à mão quando as crianças pagam menos.
+        Partes iguais por defeito. Ajusta à mão quando as partes são diferentes.
       </p>
       <div className="mb-3 flex items-center gap-2.5">
         <div className="flex-1 text-sm font-semibold">Dividir esta despesa?</div>

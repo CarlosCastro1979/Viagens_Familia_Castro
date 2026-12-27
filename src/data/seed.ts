@@ -1,3 +1,4 @@
+import { AUSTRALIA_PROGRAM } from "@/data/australia-program";
 import type { AppData } from "@/lib/types";
 
 export const SEED: AppData = {
@@ -10,7 +11,8 @@ export const SEED: AppData = {
       start: "2026-12-29",
       end: "2027-01-23",
       icon: "🦘",
-      persons: ["Carlos", "Mulher"],
+      persons: ["Carlos", "João"],
+      program: AUSTRALIA_PROGRAM,
       expenses: [
         {
           id: 1787714419029,

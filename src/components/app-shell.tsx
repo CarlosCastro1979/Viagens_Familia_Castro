@@ -1,16 +1,18 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { asset } from "@/lib/asset";
-import { formatEUR, formatDate } from "@/lib/format";
+import { readDisplayCurrency, subscribeDisplayPrefs } from "@/lib/display-prefs";
+import { expenseAmountIn, formatCurrencyAmount, formatDate } from "@/lib/format";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 const NAV = [
-  { href: "/", label: "Viagens", tab: "✈ Viagens", icon: "🗺️" },
-  { href: "/lancar", label: "Lançar", tab: "+ Lançar", icon: "➕" },
+  { href: "/", label: "Viagens", tab: "Viagens", icon: "🗺️" },
+  { href: "/programa", label: "Programa", tab: "Programa", icon: "📅" },
+  { href: "/lancar", label: "Lançar", tab: "Lançar", icon: "➕" },
   { href: "/despesas", label: "Despesas", tab: "Despesas", icon: "📋" },
   { href: "/resumo", label: "Resumo", tab: "Resumo", icon: "📊" },
   { href: "/config", label: "Config", tab: "Câmbios", icon: "⚙️" },
@@ -18,8 +20,10 @@ const NAV = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { trip, toast, ready, sync, syncError } = useStore();
-  const total = trip?.expenses.reduce((sum, expense) => sum + expense.eur, 0) ?? 0;
+  const { trip, data, toast, ready, sync, syncError } = useStore();
+  const currency = useSyncExternalStore(subscribeDisplayPrefs, readDisplayCurrency, () => "EUR" as const);
+  const total =
+    trip?.expenses.reduce((sum, expense) => sum + expenseAmountIn(expense, currency, data.rates), 0) ?? 0;
   const subtitle = trip
     ? `${trip.icon} ${trip.name}${trip.start ? ` · ${formatDate(trip.start)}` : ""}`
     : "Selecciona ou cria uma viagem";
@@ -43,7 +47,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <div className="shrink-0 text-right">
             <div className="rounded-full bg-accent px-2.5 py-1 text-xs font-bold text-primary">
-              {formatEUR(total)}
+              {formatCurrencyAmount(total, currency)}
             </div>
             <p className="mt-1 text-[10px] text-white/70">
               {sync === "cloud"
@@ -68,7 +72,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               key={item.href}
               href={item.href}
               className={cn(
-                "flex-1 border-b-[3px] px-0.5 py-2 text-center text-[11px] font-semibold",
+                "flex-1 border-b-[3px] px-0.5 py-2 text-center text-[10px] font-semibold",
                 active
                   ? "border-accent text-accent"
                   : "border-transparent text-white/50",
@@ -103,7 +107,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               key={item.href}
               href={item.href}
               className={cn(
-                "flex flex-1 flex-col items-center gap-0.5 py-1 text-[10px] font-semibold",
+                "flex flex-1 flex-col items-center gap-0.5 py-1 text-[9px] font-semibold",
                 active ? "text-accent" : "text-white/45",
               )}
             >

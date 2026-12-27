@@ -18,6 +18,10 @@ export const CATEGORIES = {
 
 export type CategoryId = keyof typeof CATEGORIES;
 
+export function categoryInfo(id: string) {
+  return CATEGORIES[id as CategoryId] ?? CATEGORIES.outros;
+}
+
 export const TRIP_ICONS = [
   { value: "✈️", label: "Avião" },
   { value: "🚐", label: "Motorhome" },
